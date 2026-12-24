@@ -1,0 +1,99 @@
+--- a/Panel.swift
++++ b/Panel.swift
+@@ -115,8 +115,8 @@
+             }
+         }
+     }
+-    func console(){
+-        guard let file=Bundle.main.url(forResource:"Linux Console",withExtension:"command") else {
++    func console(_ name:String="Linux Console"){
++        guard let file=Bundle.main.url(forResource:name,withExtension:"command") else {
+             issue="The console launcher is missing.";return
+         }
+         let terminal=URL(fileURLWithPath:"/System/Applications/Utilities/Terminal.app")
+@@ -177,7 +177,7 @@
+     }
+     var dot:Color {r.healthy ? mint : (r.stopped || m.checked==nil ? quiet : Color.orange)}
+     var body:some View {
+-        VStack(alignment:.leading,spacing:22){
++        VStack(alignment:.leading,spacing:15){
+             HStack(spacing:12) {
+                 Image(nsImage:NSApplication.shared.applicationIconImage).resizable().frame(width:45,height:45)
+                 VStack(alignment:.leading,spacing:3) {
+@@ -220,7 +220,8 @@
+                 Spacer()
+                 Button {m.run()} label:{Label("Refresh",systemImage:"arrow.clockwise")}.buttonStyle(KeyButton()).keyboardShortcut("r",modifiers:.command).disabled(!m.work.isEmpty)
+             }
+-            VStack(spacing:11) {
++            CommandBar(panel:m)
++            VStack(spacing:10) {
+                 line("key.fill","Access","This Mac’s login  ·  "+NSUserName())
+                 Divider()
+                 line("lock.shield","Cluster protection",r["guard"]=="Active" && r["encryption"]=="Enabled" ? "Firewall active  ·  Secrets encrypted":"Waiting for verification")
+@@ -274,14 +275,16 @@
+                             (r.text.isEmpty ? "Waiting for a reading…" : r.text)).font(.system(size:12,design:.monospaced)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+                     }.padding(15).frame(width:700,height:355).background(base,in:RoundedRectangle(cornerRadius:12))
+                 } else {
++                    ScrollView { VStack(alignment:.leading,spacing:16) {
+                     help("1   Sign in on this Mac","Your macOS account unlocks this local lab. Anyone using your unlocked session can administer it. Lock the screen when you step away.")
+                     help("2   Check the cluster","Start Linux if it is stopped. Wait for Ready and 2 / 2. Refresh checks the current state. Details shows the last Kubernetes results.")
+-                    help("3   Work in Ubuntu","Open Linux Console signs you in with a local key and opens ~/work. Type ls to see the files or sudo scripts/verify-lab to check the service. Type exit to leave.")
++                    help("3   Work in Ubuntu","Open Linux Console starts in ~/work. Type ceberus to run the lab in Ubuntu or cove to start a separate Mac coding session. Type exit to leave.")
+                     help("4   Submit code for review","Drop a ZIP with up to 100 flat source files into Project Inbox, or add individual UTF-8 source files up to 1 MiB. Safe ZIP contents are extracted locally and scanned for secrets before upload to the private inbox review branch. GitHub checks run there. Review and approve changes before merging. ZIP files, binaries and unsafe entries are held locally. Keep personal data and secrets out.")
+                     help("5   Manage uploads","Pause uploads stops new submissions. An upload in progress may finish. Resume uploads includes files added while paused. Review the changes and checks on GitHub before merging. Project Files opens the separate Mac checkout.")
+                     help("6   Send private messages","Messages opens Terminal. Use /new and /copy to invite someone privately, or /join to enter a room. Enter sends a reply. /quit leaves alerts on. Use /alerts off to stop automatic opening.")
+-                    help("7   Open Mac apps","Cove and Cerberus Discovery Lab run independently. In Messages, type /cove or /cerberus. These commands stay on this Mac.")
++                    help("7   Run a command","Press ⌘K, type cove or ceberus and press Return. Try ceberus discover for a conjecture search. Use the Mac apps row to open a standalone app. In Messages, use /cove, /ceberus or /cerberus.")
+                     help("8   Finish","Closing ends local message rooms and leaves Linux and uploads as they are. Stop Linux pauses only the VM. Tiberius is separate.")
++                    } }.frame(height:495)
+                 }
+             }.padding(26).frame(width:sheet=="Details" ? 752:570).preferredColorScheme(.dark)
+         }
+--- a/Info.plist
++++ b/Info.plist
+@@ -15,9 +15,9 @@
+ 	<key>CFBundlePackageType</key>
+ 	<string>APPL</string>
+ 	<key>CFBundleShortVersionString</key>
+-	<string>1.4</string>
++	<string>1.5</string>
+ 	<key>CFBundleVersion</key>
+-	<string>5</string>
++	<string>6</string>
+ 	<key>LSMinimumSystemVersion</key>
+ 	<string>14.0</string>
+ 	<key>NSHighResolutionCapable</key>
+--- a/build
++++ b/build
+@@ -6,7 +6,7 @@
+ if [[ -e "$app" && ! -f "$app/Contents/Info.plist" ]]; then exit 1; fi
+ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+ cp Info.plist "$app/Contents/"
+-cp control 'Linux Console.command' "$app/Contents/Resources/"
++cp control 'Linux Console.command' "$relay/mac/"{Cove.command,"Cove Offline.command",cluster_console.py} "$app/Contents/Resources/"
+ if [[ ! -f Cluster.icns ]]; then
+   swiftc Icon.swift -o drawIcon
+   ./drawIcon
+@@ -17,6 +17,6 @@
+ mkdir -p "$dest/public"
+ cp "$relay"/{keys,relay,local}.mjs "$dest/"
+ cp "$relay"/public/{app.mjs,crypto.mjs,index.html,icon-192.png,icon-512.png,manifest.webmanifest,style.css,sw.js} "$dest/public/"
+-swiftc -parse-as-library -O -swift-version 5 Panel.swift "$relay/mac/Relay.swift" -o "$app/Contents/MacOS/ClusterControl"
++swiftc -parse-as-library -O -swift-version 5 Panel.swift "$relay/mac/Relay.swift" "$relay/mac/MacCommands.swift" -o "$app/Contents/MacOS/ClusterControl"
+ codesign --force --sign - "$app"
+ codesign --verify --deep --strict "$app"
+--- a/Linux Console.command
++++ b/Linux Console.command
+@@ -3,6 +3,11 @@
+ export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+ export LIMA_HOME="$HOME/.local/share/pc-lab"
+ unset SSH SSH_AUTH_SOCK LIMA_INSTANCE LIMA_SHELLENV_ALLOW
++console="$(dirname "$0")/cluster_console.py"
+ cd "$HOME"
+-printf '\n  Cluster Control  /  Ubuntu lab\n  You are entering the private Linux VM. Type exit to leave it running.\n\n'
++printf '\n  Cluster Control  /  Ubuntu lab\n  Type exit to leave Linux running.\n'
++if [[ -x /opt/homebrew/bin/python3 && -f "$console" ]]; then
++  printf '  cove opens a Mac coding session.  ceberus runs math here.\n\n'
++  exec /opt/homebrew/bin/python3 -IBS "$console"
++fi
+ exec "$HOME/.local/share/cluster-workspace/bin/limactl" shell --workdir=/home/ubuntu/work lab

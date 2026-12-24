@@ -1,0 +1,90 @@
+#!/usr/bin/python3 -I
+"""Cluster Control terminal launcher. No room data is exchanged with the guest."""
+import os
+import select
+import socket
+import struct
+import sys
+import time
+
+# Linux abstract sockets disappear automatically on logout or disconnection.
+address = "\0cluster-workspace.messages." + str(os.getuid())
+
+def same_user(conn):
+    info = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+    return struct.unpack("3i", info)[1] == os.getuid()
+
+def request(action):
+    os.write(1, action + b"\n")
+    if not select.select([0], [], [], 12)[0]:
+        return b""
+    return os.read(0, 1)
+
+def listen():
+    with socket.socket(socket.AF_UNIX) as server:
+        server.bind(address)
+        server.listen(3)
+        while True:
+            ready, _, _ = select.select([0, server], [], [], 30)
+            if not ready:
+                if request(b"PING") != b"1":
+                    return
+                continue
+            if 0 in ready:
+                return  # The Mac listener has disconnected.
+            conn, _ = server.accept()
+            with conn:
+                if not same_user(conn):
+                    continue
+                conn.settimeout(1)
+                try:
+                    action = conn.recv(1)
+                except OSError:
+                    continue
+                if action not in (b"?", b"O"):
+                    continue
+                answer = request(b"PING" if action == b"?" else b"OPEN")
+                if not answer:
+                    return
+                try:
+                    conn.sendall(answer)
+                except OSError:
+                    pass
+
+def launch(check=False):
+    for _ in range(48):
+        try:
+            with socket.socket(socket.AF_UNIX) as conn:
+                conn.settimeout(13)
+                conn.connect(address)
+                if not same_user(conn):
+                    break
+                conn.sendall(b"?" if check else b"O")
+                result = conn.recv(1)
+                if check and result == b"1":
+                    print("Cluster Messages is connected to the Mac.")
+                    return
+                if result == b"1":
+                    print("Cluster Messages opened in Mac Terminal. Use /new or /join there.")
+                    return
+                if result == b"E":
+                    sys.exit("Terminal did not open. Run messages from a Mac Terminal prompt.")
+                if result == b"0":
+                    print("Check the Cluster Messages window in Mac Terminal.")
+                    return
+                break
+        except ConnectionRefusedError:
+            time.sleep(0.25)
+        except OSError:
+            break
+    sys.exit("Mac chat listener unavailable. In a Mac shell, run ~/.local/bin/messages.")
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--listen"]:
+        listen()
+    elif sys.argv[1:] == ["--check"]:
+        launch(check=True)
+    elif len(sys.argv) == 1:
+        launch()
+    else:
+        sys.exit("Run messages, then use /new or /join in the chat.")

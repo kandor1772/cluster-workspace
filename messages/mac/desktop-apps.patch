@@ -1,0 +1,43 @@
+--- a/Panel.swift
++++ b/Panel.swift
+@@ -220,7 +220,7 @@
+                 Spacer()
+                 Button {m.run()} label:{Label("Refresh",systemImage:"arrow.clockwise")}.buttonStyle(KeyButton()).keyboardShortcut("r",modifiers:.command).disabled(!m.work.isEmpty)
+             }
+-            VStack(spacing:14) {
++            VStack(spacing:11) {
+                 line("key.fill","Access","This Mac’s login  ·  "+NSUserName())
+                 Divider()
+                 line("lock.shield","Cluster protection",r["guard"]=="Active" && r["encryption"]=="Enabled" ? "Firewall active  ·  Secrets encrypted":"Waiting for verification")
+@@ -239,6 +239,7 @@
+                     Button(m.paused ? "Resume uploads" : "Pause uploads") {m.toggleUploads()}
+                     Link("View on GitHub",destination:URL(string:"https://github.com/kandor1772/cluster-workspace/tree/main")!)
+                 }.font(.system(size:14)).buttonStyle(.bordered)
++                DesktopAppsRow()
+                 RelayRow()
+                 line("shippingbox","DigitalOcean","Publishing off")
+             }.padding(.horizontal,4)
+@@ -279,7 +280,8 @@
+                     help("4   Submit code for review","Drop a ZIP with up to 100 flat source files into Project Inbox, or add individual UTF-8 source files up to 1 MiB. Safe ZIP contents are extracted locally and scanned for secrets before upload to the private inbox review branch. GitHub checks run there. Review and approve changes before merging. ZIP files, binaries and unsafe entries are held locally. Keep personal data and secrets out.")
+                     help("5   Manage uploads","Pause uploads stops new submissions. An upload in progress may finish. Resume uploads includes files added while paused. Review the changes and checks on GitHub before merging. Project Files opens the separate Mac checkout.")
+                     help("6   Send private messages","Messages opens Terminal. Use /new and /copy to invite someone privately, or /join to enter a room. Enter sends a reply. /quit leaves alerts on. Use /alerts off to stop automatic opening.")
+-                    help("7   Finish","Closing ends local message rooms and leaves Linux and uploads as they are. Stop Linux pauses only the VM. Tiberius is separate.")
++                    help("7   Open Mac apps","Cove and Cerberus Discovery Lab run independently. In Messages, type /cove or /cerberus. These commands stay on this Mac.")
++                    help("8   Finish","Closing ends local message rooms and leaves Linux and uploads as they are. Stop Linux pauses only the VM. Tiberius is separate.")
+                 }
+             }.padding(26).frame(width:sheet=="Details" ? 752:570).preferredColorScheme(.dark)
+         }
+--- a/Info.plist
++++ b/Info.plist
+@@ -15,9 +15,9 @@
+ 	<key>CFBundlePackageType</key>
+ 	<string>APPL</string>
+ 	<key>CFBundleShortVersionString</key>
+-	<string>1.3</string>
++	<string>1.4</string>
+ 	<key>CFBundleVersion</key>
+-	<string>4</string>
++	<string>5</string>
+ 	<key>LSMinimumSystemVersion</key>
+ 	<string>14.0</string>
+ 	<key>NSHighResolutionCapable</key>

@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Run inside the intended Linux VM. Never use a developer's default kubeconfig.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+image=${1:-}
+case "$image" in
+  127.0.0.1:5000/workspace@sha256:*) source=lab ;;
+  registry.digitalocean.com/*/workspace@sha256:*) source=docr ;;
+  *) echo 'Expected a pinned workspace image from DOCR or the VM loopback registry' >&2; exit 2 ;;
+esac
+[[ $image =~ ^(127\.0\.0\.1:5000|registry\.digitalocean\.com/[a-z0-9][a-z0-9-]*)/workspace@sha256:[0-9a-f]{64}$ ]] ||
+  { echo 'Invalid image digest or repository' >&2; exit 2; }
+[[ $EUID == 0 && -f /etc/rancher/k3s/k3s.yaml ]] || { echo 'Run as root on the Linux cluster' >&2; exit 1; }
+exec 9>/run/private-workspace.lock
+flock -n 9 || { echo 'Deployment already running' >&2; exit 1; }
+k() { k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n private-workspace "$@"; }
+systemctl is-active --quiet private-guard.service
+nft list table inet private_guard >/dev/null
+if [[ $source == docr ]]; then
+  [[ -f /etc/private-workspace/registry && ${image%/*} == "$(cat /etc/private-workspace/registry)" ]] ||
+    { echo 'Registry does not match the configured DOCR registry' >&2; exit 1; }
+  k get secret registry-pull >/dev/null
+fi
+k apply -f cluster/boundary.yaml
+previous=$(k get deployment workspace --ignore-not-found -o json)
+old=
+if [[ -n $previous ]]; then
+  old=$(python3 -c 'import json,sys;print(json.load(sys.stdin)["spec"]["template"]["spec"]["containers"][0]["image"])' <<<"$previous")
+fi
+{
+  sed "s|__IMAGE__|$image|" cluster/workload.yaml
+  if [[ $source == docr ]]; then
+    printf '      imagePullSecrets:\n        - name: registry-pull\n'
+  fi
+} | k apply -f -
+if ! k rollout status deployment/workspace --timeout=120s; then
+  if [[ -n $old && $old != "$image" ]]; then
+    echo "Rollout failed. Restoring $old" >&2
+    # Reapply the pre-update specification so kubectl's last-applied state agrees too.
+    python3 -c '
+import json,sys
+old=json.load(sys.stdin)
+json.dump({"apiVersion":"apps/v1","kind":"Deployment",
+           "metadata":{"name":"workspace","namespace":"private-workspace"},
+           "spec":old["spec"]},sys.stdout)
+' <<<"$previous" | k apply -f -
+    k rollout status deployment/workspace --timeout=120s
+    [[ $(k get deployment workspace -o jsonpath='{.spec.template.spec.containers[0].image}') == "$old" ]]
+  else
+    echo 'No previous distinct image available for rollback' >&2
+  fi
+  exit 1
+fi
+k get pods -l app=workspace

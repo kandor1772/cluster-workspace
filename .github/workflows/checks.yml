@@ -1,0 +1,96 @@
+name: Workspace checks
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['**']
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    name: Moderation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install verified tools
+        run: |
+          scripts/ci-tools "$RUNNER_TEMP/checkers"
+          echo "$RUNNER_TEMP/checkers" >> "$GITHUB_PATH"
+      - name: Scan history, workflows and cluster policy
+        run: |
+          gitleaks git --ignore-gitleaks-allow --redact --no-banner --log-opts="HEAD" .
+          actionlint
+          shellcheck scripts/*
+          sudo apt-get -qq update
+          sudo apt-get install -y --no-install-recommends python3-yaml
+          /usr/bin/python3 -m unittest discover -s tests -v
+      - name: Set up Node.js for the relay checks
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Check the encrypted relay and messaging client
+        run: |
+          node --check messages/relay.mjs
+          node --check messages/worker.mjs
+          node --check messages/public/app.mjs
+          node --test messages/tests/relay.test.mjs
+      - name: Test and scan Linux images
+        run: |
+          for arch in amd64 arm64; do
+            docker build --platform "linux/$arch" --build-arg "REVISION=$GITHUB_SHA" \
+              -t "workspace:$arch" app
+            trivy image --image-src docker --scanners vuln,secret --severity HIGH,CRITICAL \
+              --no-progress --exit-code 1 "workspace:$arch"
+          done
+
+  publish:
+    name: Publish to DOCR
+    needs: checks
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.ref_protected && github.event.repository.private && vars.DOCR_ENABLED == 'true'
+    environment: docr
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and verify the exact image to publish
+        env:
+          REGISTRY: ${{ vars.DOCR_REGISTRY }}
+          ARCH: ${{ vars.CLUSTER_ARCH || 'amd64' }}
+        run: |
+          [[ "$REGISTRY" =~ ^[a-z0-9][a-z0-9-]*$ ]]
+          [[ "$ARCH" == amd64 || "$ARCH" == arm64 ]]
+          scripts/ci-tools "$RUNNER_TEMP/checkers"
+          tag="registry.digitalocean.com/$REGISTRY/workspace:$GITHUB_SHA-$ARCH"
+          docker build --platform "linux/$ARCH" --build-arg "REVISION=$GITHUB_SHA" -t "$tag" app
+          "$RUNNER_TEMP/checkers/trivy" image --image-src docker --scanners vuln,secret \
+            --severity HIGH,CRITICAL --no-progress --exit-code 1 "$tag"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: Push reviewed image
+        env:
+          DOCR_WRITE_TOKEN: ${{ secrets.DOCR_WRITE_TOKEN }}
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$RUNNER_TEMP/docr-auth"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$DOCR_WRITE_TOKEN" | docker login registry.digitalocean.com \
+            --username github-ci --password-stdin
+          unset DOCR_WRITE_TOKEN
+          docker push "$TAG"
+          image=$(docker image inspect "$TAG" --format '{{range .RepoDigests}}{{println .}}{{end}}' |
+            grep '^registry[.]digitalocean[.]com/')
+          [[ "$image" =~ ^registry\.digitalocean\.com/[a-z0-9-]+/workspace@sha256:[a-f0-9]{64}$ ]]
+          printf 'Verified Linux image\n\n    %s\n' "$image" >> "$GITHUB_STEP_SUMMARY"

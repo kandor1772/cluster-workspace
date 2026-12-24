@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Dedicated clean Ubuntu VM only. A separate host firewall must already deny inbound access.
+set -euo pipefail
+umask 077
+[[ $(uname -s) == Linux && $EUID == 0 && ${1:-} == --new-private-host ]] ||
+  { echo 'Run as root on a fresh, isolated Linux VM with --new-private-host' >&2; exit 2; }
+for path in /etc/rancher/k3s /var/lib/rancher/k3s /usr/local/bin/k3s /etc/kubernetes /etc/systemd/system/k3s.service /etc/systemd/system/private-guard.service /etc/private-guard.nft /etc/systemd/system/k3s.service.d; do
+  if [[ -e $path || -L $path ]]; then echo "Refusing to overwrite $path" >&2; exit 1; fi
+done
+for tool in systemctl curl sha256sum nft python3 ip; do command -v "$tool" >/dev/null; done
+ip=$(ip -4 -o route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++)if($i=="src") print $(i+1)}')
+python3 - "$ip" <<'PY'
+import ipaddress, sys
+ip = ipaddress.ip_address(sys.argv[1])
+if not any(ip in ipaddress.ip_network(n) for n in ("192.168.0.0/16","172.16.0.0/12","10.0.0.0/8")):
+    sys.exit("A private IPv4 default interface is required")
+PY
+case "$(uname -m)" in
+  x86_64) file=k3s; sha=ad6b0a993104a25431e33689048daa021c446e0dbe084da22ab3efe4cea65107 ;;
+  aarch64) file=k3s-arm64; sha=01b36617b995c4f796072a711c52eb82631cb7340e0de07884b80ff6125118f0 ;;
+  *) echo 'Unsupported architecture' >&2; exit 1 ;;
+esac
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fetch() {
+  curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$1" -o "$tmp/$2"
+  echo "$3  $tmp/$2" | sha256sum -c -
+}
+fetch "https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/$file" k3s "$sha"
+fetch https://raw.githubusercontent.com/k3s-io/k3s/7543011913203918f19d4049d8cc58ab42d67605/install.sh installer ed01f89fd977bf20ac1516bbebf8370bf3ddbaa55dac8aba610956a4c78cc00b
+# Filter the cluster ports before DNAT without changing SSH or replacing the host firewall.
+cat > /etc/private-guard.nft <<'RULES'
+table inet private_guard {
+  chain protect {
+    type filter hook prerouting priority -110; policy accept;
+    iifname { "lo", "cni0", "flannel.1" } accept
+    fib daddr type local tcp dport { 2379-2380, 6443, 6444, 9345, 10248-10260, 30000-32767 } drop
+    fib daddr type local udp dport { 8472, 51820, 51821, 30000-32767 } drop
+  }
+}
+RULES
+nft --check -f /etc/private-guard.nft
+cat > /etc/systemd/system/private-guard.service <<'UNIT'
+[Unit]
+Description=Block external traffic to the single-node cluster
+After=nftables.service
+Before=k3s.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/private-guard.nft
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now private-guard.service
+install -d -m 700 /etc/rancher/k3s /etc/systemd/system/k3s.service.d
+cat > /etc/systemd/system/k3s.service.d/guard.conf <<'UNIT'
+[Unit]
+Requires=private-guard.service
+After=private-guard.service
+UNIT
+cat > /etc/rancher/k3s/config.yaml <<CONFIG
+node-ip: "$ip"
+advertise-address: "$ip"
+write-kubeconfig-mode: "0600"
+secrets-encryption: true
+disable: [traefik, servicelb, local-storage, metrics-server]
+flannel-backend: host-gw
+CONFIG
+install -m 755 "$tmp/k3s" /usr/local/bin/k3s
+INSTALL_K3S_SKIP_DOWNLOAD=true INSTALL_K3S_EXEC=server sh "$tmp/installer"
+# The systemd service is active before the first node registers.
+for _ in {1..60}; do
+  if [[ -n $(k3s kubectl get nodes -o name 2>/dev/null) ]]; then break; fi
+  sleep 2
+done
+k3s kubectl wait --for=condition=Ready nodes --all --timeout=180s
+k3s kubectl get nodes

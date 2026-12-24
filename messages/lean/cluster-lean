@@ -1,0 +1,55 @@
+#!/opt/homebrew/bin/python3 -IBS
+"""Check a trusted standalone Lean file in Cluster Control's local Mathlib project."""
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+
+VERSION = "v4.37.1"
+HOME = Path.home()
+ROOT = HOME / ".local/share/cluster-workspace/lean" / VERSION
+PROJECT = ROOT / "mathlib4"
+BIN = HOME / ".elan/bin"
+
+
+def main(args):
+    if len(args) != 1:
+        sys.exit("Usage: cluster-lean {--version|--example|FILE.lean}")
+    if args == ["--example"]:
+        source = ROOT / "Cerberus60.lean"
+    elif args == ["--version"]:
+        source = None
+    else:
+        source = Path(args[0]).resolve()
+    if source and (source.suffix != ".lean" or not source.is_file()):
+        sys.exit("Choose a trusted .lean file.")
+    if not (BIN / "lake").is_file() or not (PROJECT / ".lake/build/lib/lean/Mathlib.olean").is_file():
+        sys.exit("Lean or Mathlib is missing. Run messages/lean/install on this Mac.")
+
+    # Resolve the selected file first. Never load Lake configuration from its directory.
+    command = [BIN / "lake", "env", "lean"]
+    if source:
+        command.extend(["-j2", "-DwarningAsError=true", source])
+        print(f"{source.name} · Lean and Mathlib {VERSION} · warnings count as errors", flush=True)
+    else:
+        command.append("--version")
+    env = {"HOME": str(HOME), "PATH": f"{BIN}:/usr/bin:/bin:/usr/sbin:/sbin"}
+    with subprocess.Popen(command, cwd=PROJECT, env=env, stdin=subprocess.DEVNULL,
+                          start_new_session=True) as proc:
+        try:
+            status = proc.wait(timeout=180)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt) as exc:
+            os.killpg(proc.pid, signal.SIGKILL)
+            sys.exit("Lean stopped after three minutes." if isinstance(exc, subprocess.TimeoutExpired)
+                     else "Lean cancelled.")
+    if source:
+        if status:
+            print("Lean check failed.")
+        else:
+            print("Lean compiled the file. Review each theorem with #print axioms before relying on it.")
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

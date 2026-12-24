@@ -1,0 +1,67 @@
+--- a/Panel.swift
++++ b/Panel.swift
+@@ -239,6 +239,7 @@
+                     Button(m.paused ? "Resume uploads" : "Pause uploads") {m.toggleUploads()}
+                     Link("View on GitHub",destination:URL(string:"https://github.com/kandor1772/cluster-workspace/tree/main")!)
+                 }.font(.system(size:14)).buttonStyle(.bordered)
++                RelayRow()
+                 line("shippingbox","DigitalOcean","Publishing off")
+             }.padding(.horizontal,4)
+             HStack(spacing:7) {
+@@ -247,7 +248,7 @@
+                     Text("Checked at "+date.formatted(date:.omitted,time:.standard))
+                 } else {Text("Checking status")}
+                 Spacer()
+-                Text("Closing this window leaves Linux and uploads as they are.")
++                Text("Closing leaves Terminal alerts, Linux and uploads running.")
+             }.font(.system(size:12)).foregroundStyle(quiet)
+         }.padding(28).frame(width:790).foregroundStyle(.white).background(base.ignoresSafeArea()).preferredColorScheme(.dark)
+         .onAppear {m.run()}
+@@ -277,7 +278,8 @@
+                     help("3   Work in Ubuntu","Open Linux Console signs you in with a local key and opens ~/work. Type ls to see the files or sudo scripts/verify-lab to check the service. Type exit to leave.")
+                     help("4   Submit code for review","Copy individual UTF-8 source files up to 1 MiB into Project Inbox. It uploads automatically to the private inbox branch. Keep personal data and secrets out. Details lists held files. Removing a local file leaves its GitHub copy intact.")
+                     help("5   Manage uploads","Pause uploads stops new submissions. An upload in progress may finish. Resume uploads includes files added while paused. Review the changes and checks on GitHub before merging. Project Files opens the separate Mac checkout.")
+-                    help("6   Finish","Closing this window leaves Linux and uploads as they are. Stop Linux pauses only the VM. Publishing is off. Tiberius is separate.")
++                    help("6   Send private messages","Messages opens Terminal. Use /new and /copy to invite someone privately, or /join to enter a room. Enter sends a reply. /quit leaves alerts on. Use /alerts off to stop automatic opening.")
++                    help("7   Finish","Closing ends local message rooms and leaves Linux and uploads as they are. Stop Linux pauses only the VM. Tiberius is separate.")
+                 }
+             }.padding(26).frame(width:sheet=="Details" ? 752:570).preferredColorScheme(.dark)
+         }
+--- a/Info.plist
++++ b/Info.plist
+@@ -15,9 +15,9 @@
+ 	<key>CFBundlePackageType</key>
+ 	<string>APPL</string>
+ 	<key>CFBundleShortVersionString</key>
+-	<string>1.1</string>
++	<string>1.3</string>
+ 	<key>CFBundleVersion</key>
+-	<string>2</string>
++	<string>4</string>
+ 	<key>LSMinimumSystemVersion</key>
+ 	<string>14.0</string>
+ 	<key>NSHighResolutionCapable</key>
+--- a/build
++++ b/build
+@@ -1,7 +1,8 @@
+ #!/bin/bash
+ set -euo pipefail
+ cd "$(dirname "$0")"
+-app="$HOME/Applications/Cluster Control.app"
++app="${CLUSTER_APP_PATH:-$HOME/Applications/Cluster Control.app}"
++relay="$HOME/Desktop/Projects/cluster-workspace/messages"
+ if [[ -e "$app" && ! -f "$app/Contents/Info.plist" ]]; then exit 1; fi
+ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+ cp Info.plist "$app/Contents/"
+@@ -12,6 +13,10 @@
+   iconutil -c icns Cluster.iconset
+ fi
+ cp Cluster.icns "$app/Contents/Resources/"
+-swiftc -parse-as-library -O -swift-version 5 Panel.swift -o "$app/Contents/MacOS/ClusterControl"
++dest="$app/Contents/Resources/Relay"
++mkdir -p "$dest/public"
++cp "$relay"/{keys,relay,local}.mjs "$dest/"
++cp "$relay"/public/{app.mjs,crypto.mjs,index.html,icon-192.png,icon-512.png,manifest.webmanifest,style.css,sw.js} "$dest/public/"
++swiftc -parse-as-library -O -swift-version 5 Panel.swift "$relay/mac/Relay.swift" -o "$app/Contents/MacOS/ClusterControl"
+ codesign --force --sign - "$app"
+ codesign --verify --deep --strict "$app"

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Run inside the test VM with the project copied to ~/work.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ $EUID == 0 && $(uname -s) == Linux && ${1:-} =~ ^[a-z0-9][a-z0-9.-]{0,62}$ ]] ||
+  { echo 'Run as root with a lowercase revision name inside the lab' >&2; exit 2; }
+repo=127.0.0.1:5000/workspace
+tag=$repo:$1
+if ! docker container inspect lab-registry >/dev/null 2>&1; then
+  docker run -d --name lab-registry -p 127.0.0.1:5000:5000 --restart unless-stopped \
+    registry:3@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
+fi
+[[ $(docker port lab-registry 5000/tcp) == 127.0.0.1:5000 ]]
+docker build --build-arg REVISION="$1" -t "$tag" app
+trivy image --no-progress --image-src docker --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1 "$tag"
+docker push "$tag"
+image=$(docker image inspect "$tag" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep "^127[.]0[.]0[.]1:5000/workspace@sha256:")
+scripts/deploy "$image"

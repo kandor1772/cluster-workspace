@@ -1,0 +1,7 @@
+{
+  "name": "Private cluster • Go workspace",
+  "image": "mcr.microsoft.com/devcontainers/go:1-bookworm@sha256:57d71ff964ee9ece1e8158b7379a5a0922f9a709a5aa2109115f7546be430bd7",
+  "remoteUser": "vscode",
+  "portsAttributes": { "8080": { "onAutoForward": "ignore" } },
+  "otherPortsAttributes": { "onAutoForward": "ignore" }
+}

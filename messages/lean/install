@@ -1,0 +1,33 @@
+#!/bin/bash
+# Install the Mac command and example separately from the public Relay and the VM.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+version=v4.37.1
+revision=58f6e1abecd1dd1ec62c854c5c1d0aa266502bcf
+root="$HOME/.local/share/cluster-workspace/lean/$version"
+bin="$HOME/.local/bin"
+export PATH="$HOME/.elan/bin:$PATH"
+if [[ ! -x /opt/homebrew/bin/python3 || ! -x "$HOME/.elan/bin/elan" ]]; then
+  echo "Install Homebrew Python 3 and Elan in ~/.elan first." >&2
+  exit 1
+fi
+mkdir -p "$root" "$bin"
+if [[ -e "$bin/cluster-lean" || -L "$bin/cluster-lean" ]]; then
+  grep -q '^"""Check a trusted standalone Lean file in Cluster Control' "$bin/cluster-lean" ||
+    { echo "Existing cluster-lean was left alone." >&2; exit 1; }
+fi
+if [[ ! -e "$root/mathlib4" ]]; then
+  git clone --depth 1 --branch "$version" https://github.com/leanprover-community/mathlib4.git "$root/mathlib4"
+fi
+(
+  cd "$root/mathlib4"
+  [[ "$(git rev-parse HEAD)" == "$revision" && "$(cat lean-toolchain)" == "leanprover/lean4:$version" ]] ||
+    { echo "Unexpected Mathlib checkout. Left it unchanged." >&2; exit 1; }
+  if [[ ! -f .lake/build/lib/lean/Mathlib.olean ]]; then
+    lake exe cache get
+  fi
+)
+./cluster-lean "$PWD/Cerberus60.lean"
+install -m 600 Cerberus60.lean "$root/Cerberus60.lean"
+install -m 700 cluster-lean "$bin/cluster-lean"

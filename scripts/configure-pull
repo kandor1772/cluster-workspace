@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Reads a read-only DOCR docker-config JSON from stdin, never a token argument.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+[[ $EUID == 0 && ${1:-} =~ ^[a-z0-9][a-z0-9-]*$ && ! -t 0 ]] ||
+  { echo 'Run as root with a registry name and a DOCR read-only docker config on stdin' >&2; exit 2; }
+k() { k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n private-workspace "$@"; }
+k apply -f cluster/boundary.yaml
+python3 -c '
+import sys,json
+config=json.load(sys.stdin)
+host="registry.digitalocean.com"
+if set(config["auths"])!={host} or not config["auths"][host].get("auth"):
+    sys.exit("Expected one DOCR registry credential")
+json.dump({"auths":{host:config["auths"][host]}},sys.stdout)
+' | k create secret generic registry-pull --type=kubernetes.io/dockerconfigjson \
+    --from-file=.dockerconfigjson=/dev/stdin --dry-run=client -o yaml | k apply --server-side --field-manager=workspace-pull -f -
+install -d -m 700 /etc/private-workspace
+printf 'registry.digitalocean.com/%s\n' "$1" > /etc/private-workspace/registry

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c1521">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Cluster Relay</title>
+  <link rel="icon" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+<svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
+  <symbol id="bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 1 1 12 0c0 6 2 6 2 8H4c0-2 2-2 2-8Zm4 11q2 2 4 0"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H6a3 3 0 0 0-3 3v7a2 2 0 0 0 2 2"/></symbol>
+  <symbol id="share" viewBox="0 0 24 24"><path d="M12 15V3M8 7l4-4 4 4M7 10H5a1 1 0 0 0-1 1v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a1 1 0 0 0-1-1h-2"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16M14 6l6 6-6 6"/></symbol>
+  <symbol id="bubble" viewBox="0 0 24 24"><path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H9l-6 4V7a3 3 0 0 1 3-3Z"/><path d="M8 9h8m-8 4h5"/></symbol>
+</svg>
+<header>
+  <div class="brand"><img src="/icon-192.png" alt="" width="42" height="42"><div>Cluster Relay<small>Cluster Control</small></div></div>
+  <div class="tools">
+    <button id="shareApp" class="small" hidden><svg><use href="#share"/></svg>Share app</button>
+    <button id="install" class="small"><svg><use href="#download"/></svg>Install app</button>
+    <button id="alerts" class="small" hidden><svg><use href="#bell"/></svg><span>Alerts off</span></button>
+    <button id="back" class="small" hidden>Rooms</button>
+  </div>
+</header>
+<div id="mode" hidden></div>
+<main id="home">
+  <section class="intro">
+    <svg viewBox="0 0 330 126" class="art" aria-hidden="true">
+      <defs>
+        <linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#80f0ce"/><stop offset="1" stop-color="#39b4d5"/></linearGradient>
+        <linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#7ad9ff"/><stop offset="1" stop-color="#6784fc"/></linearGradient>
+      </defs>
+      <g fill="none" stroke="#45708d" stroke-width="1.5">
+        <path d="M83 47h37q8 0 8 8v11q0 8 8 8h60q8 0 8 8v3q0 8 8 8h31" stroke-dasharray="4 5"/>
+        <circle cx="165" cy="74" r="44" opacity=".26"/><circle cx="165" cy="74" r="34" opacity=".5"/>
+      </g>
+      <path fill="url(#a)" d="M24 14h61q15 0 15 15v32q0 15-15 15H49L26 92V76q-17 0-17-15V29q0-15 15-15"/>
+      <path fill="url(#b)" d="M249 45h54q14 0 14 14v26q0 14-14 14v15l-21-15h-33q-14 0-14-14V59q0-14 14-14"/>
+      <g stroke="#102838" stroke-width="5" stroke-linecap="round"><path d="M29 37h50M29 52h30"/><path d="M262 72h.4m13.6 0h.4m13.6 0h.4" stroke-width="7"/></g>
+      <circle cx="165" cy="74" r="24" stroke="#64cebb" stroke-width="1.5" fill="#123039"/>
+      <use href="#lock" x="151" y="60" width="28" height="28" stroke="#81f4d2" fill="none" stroke-width="1.8"/>
+      <circle cx="204" cy="30" r="3" fill="#789fff"/><circle cx="115" cy="97" r="3" fill="#68e4c6"/>
+    </svg>
+    <h1>Private messages.<br><span>Pair once.</span></h1>
+    <p>Enter a PIN to join a group or pair two devices. In Terminal, open <strong>messages</strong> and type <strong>/connect</strong>.</p>
+    <div class="tools pinActions">
+      <button id="showPin" class="primary">Show my PIN</button>
+      <button id="enterPin">Enter PIN</button>
+    </div>
+    <button class="text" id="privacy"><svg><use href="#lock"/></svg>How privacy works</button>
+    <nav id="macApps" aria-label="Mac apps" hidden>
+      <span>Open on this Mac</span>
+      <div>
+        <a href="cove-mac://open" rel="noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 15 6-8 5 6 3-3 6 5M2 19q3-2 6 0t6 0 8 0"/><circle cx="16" cy="5" r="2"/></svg>Cove</a>
+        <a href="cerberus-lab://open" rel="noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8m-6 0v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3M8 14h8"/></svg>Cerberus Discovery Lab</a>
+      </div>
+      <small>Requires the apps installed on this Mac. No room data is shared.</small>
+    </nav>
+  </section>
+  <section class="card">
+    <div id="recent" hidden><h3>Chats on this device</h3><div id="list"></div></div>
+    <h2>Start a conversation</h2>
+    <label for="name">Your display name</label>
+    <input id="name" maxlength="30" placeholder="Choose a name" autocomplete="off" spellcheck="false">
+    <div class="newRooms"><button id="create" class="primary"><svg><use href="#bubble"/></svg>New room</button>
+      <button id="newGroup">New group</button></div>
+    <p class="groupHint">Invite several people with a link or a fresh PIN for each person.</p>
+    <div class="divider">or join a room</div>
+    <form id="join">
+      <label for="invite">Private invite link</label>
+      <div class="row"><input id="invite" type="password" autocomplete="off" placeholder="Paste invite link" required>
+      <button type="submit" class="small">Join <svg><use href="#arrow"/></svg></button></div>
+    </form>
+  </section>
+</main>
+<footer id="foot"><span>Rooms and PINs have no time limit</span><span>First 100 messages and 8 files stay</span><span>Later activity lasts up to 24 hours</span><span>Alerts off by default</span></footer>
+<main id="room" hidden>
+  <div class="roomTop">
+    <div><h2 id="roomName"></h2><p id="status" role="status">Connecting…</p></div>
+    <div class="tools">
+      <button class="small" id="groupPin">Invite by PIN</button>
+      <button class="small" id="copyInvite"><svg><use href="#copy"/></svg>Copy invite</button>
+      <button class="small primary" id="shareInvite"><svg><use href="#share"/></svg>Share</button>
+    </div>
+  </div>
+  <div class="secure"><svg><use href="#lock"/></svg><span id="suite">End-to-end encrypted</span> <i></i> <span id="expiry"></span></div>
+  <div id="files" aria-label="Encrypted files"></div>
+  <div id="log" role="log" aria-label="Messages" aria-live="polite" tabindex="0">
+    <div id="empty"><svg><use href="#bubble"/></svg><h2>Room ready</h2>
+      <p>Share the invite privately. Anyone with the link can read this conversation and reply.</p>
+    </div>
+    <div id="messages"></div>
+  </div>
+  <div class="bottom">
+    <div class="fileActions"><button type="button" id="attach" class="small">Send file (1 MiB max)</button><span id="fileExpiry">First 8 files stay.</span></div>
+    <form id="composer">
+      <textarea id="draft" aria-label="Message" rows="1" maxlength="2000" placeholder="Write a message…" autocomplete="off"></textarea>
+      <button id="send" type="submit" class="primary" aria-label="Send message" disabled><svg><use href="#arrow"/></svg></button>
+    </form>
+    <div class="options"><button id="rename" class="text"></button><button id="saveRoom" class="text">Save room</button><button id="leave" class="text">Forget room</button></div>
+  </div>
+</main>
+<div id="banner" role="status" hidden></div>
+<dialog id="pinDialog" aria-labelledby="pinTitle">
+  <div aria-live="polite">
+    <h2 id="pinTitle">Pair devices</h2>
+    <div id="pinCode" hidden></div>
+    <p id="pinHelp"></p>
+  </div>
+  <form id="pinForm">
+    <input id="pinInput" type="password" aria-label="Eight-digit PIN" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="8-digit PIN" required>
+    <div class="tools">
+      <button type="button" id="copyRequest" hidden>Copy approval link</button>
+      <button type="button" id="cancelPin">Cancel</button>
+      <button type="button" id="laterPin" hidden>Later</button>
+      <button type="submit" id="submitPin" class="primary">Continue</button>
+      <button type="button" id="approvePin" class="primary" hidden>Connect</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="dialog" aria-labelledby="dialogTitle">
+  <h2 id="dialogTitle"></h2><div id="details"></div>
+  <input id="dialogInput" aria-label="Display name" maxlength="30" hidden>
+  <div class="tools"><button id="cancel">Close</button><button id="confirm" class="primary" hidden></button></div>
+</dialog>
+<noscript>JavaScript is required for encryption.</noscript>
+</body></html>

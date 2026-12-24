@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Optional --rollback-test deliberately requests a missing digest in this lab only.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+k() { k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n private-workspace "$@"; }
+get_image() { k get deploy workspace -o jsonpath='{.spec.template.spec.containers[0].image}'; }
+image=$(get_image)
+[[ $image == 127.0.0.1:5000/workspace@sha256:* ]]
+[[ $(k get svc workspace -o jsonpath='{.spec.type}') == ClusterIP ]]
+[[ $(k get deploy workspace -o jsonpath='{.status.availableReplicas}') == 2 ]]
+[[ $(k get networkpolicy isolate -o jsonpath='{.spec.policyTypes}') == '["Ingress","Egress"]' ]]
+[[ $(stat -c '%a' /etc/rancher/k3s/k3s.yaml) == 600 ]]
+[[ $(docker port lab-registry 5000/tcp) == 127.0.0.1:5000 ]]
+nft list table inet private_guard >/dev/null
+k3s secrets-encrypt status | grep -F 'Encryption Status: Enabled'
+probe() {
+  k --request-timeout=8s get --raw /api/v1/namespaces/private-workspace/services/http:workspace:http/proxy/healthz | grep '^ready '
+}
+probe
+if [[ ${1:-} == --rollback-test ]]; then
+  bad=127.0.0.1:5000/workspace@sha256:$(printf '%064d' 0)
+  log=$(mktemp)
+  if scripts/deploy "$bad" >"$log" 2>&1; then
+    echo 'Unexpected rollout success' >&2; exit 1
+  fi
+  cat "$log"
+  grep -q 'successfully rolled out' "$log"
+  rm -f "$log"
+  [[ $(get_image) == "$image" ]]
+  [[ $(k apply view-last-applied deployment/workspace -o json | python3 -c 'import sys,json; print(json.load(sys.stdin)["spec"]["template"]["spec"]["containers"][0]["image"])' ) == "$image" ]]
+  probe
+fi
+echo "Verified $image"

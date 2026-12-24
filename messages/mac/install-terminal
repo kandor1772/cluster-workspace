@@ -1,0 +1,46 @@
+#!/bin/bash
+# Run as this Mac's logged-in user. Does not change the hosted relay.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+app="$HOME/Applications/Cluster Messages.app"
+bin="$app/Contents/MacOS/MessageAgent"
+resources="$app/Contents/Resources"
+cmd="$HOME/.local/bin/messages"
+label="local.cluster-workspace.messages"
+plist="$HOME/Library/LaunchAgents/$label.plist"
+domain="gui/$(id -u)"
+if [[ -e "$app" && ! -f "$bin" ]]; then echo "Unexpected app at $app"; exit 1; fi
+if [[ -e "$cmd" && "$(readlink "$cmd" || true)" != "$resources/Messages.command" ]]; then
+  echo "The messages command is already taken."; exit 1
+fi
+test -x /opt/homebrew/bin/node
+test -f "$HOME/.local/share/cluster-workspace/control/relay-url"
+mkdir -p "$app/Contents/MacOS" "$resources/terminal" "$resources/public" "$HOME/.local/bin" "$HOME/Library/LaunchAgents"
+swiftc -parse-as-library -O -swift-version 5 mac/MessageAgent.swift -o "$bin"
+cp mac/MessageAgent.plist "$app/Contents/Info.plist"
+cp "$HOME/.local/share/cluster-workspace/control/Cluster.icns" "$resources/"
+cp mac/Messages.command "$resources/"
+chmod 700 "$resources/Messages.command"
+cp terminal/{chat,watch,rooms,lab,connection}.mjs "$resources/terminal/"
+cp public/crypto.mjs "$resources/public/"
+codesign --force --sign - "$app"
+codesign --verify --deep --strict "$app"
+ln -sfn "$resources/Messages.command" "$cmd"
+if [[ ! -e "$plist" ]]; then
+  plutil -create xml1 "$plist"
+  plutil -insert Label -string "$label" "$plist"
+  plutil -insert ProgramArguments -json '[]' "$plist"
+  plutil -insert ProgramArguments.0 -string "$bin" "$plist"
+  plutil -insert RunAtLoad -bool true "$plist"
+  plutil -insert KeepAlive -bool true "$plist"
+  plutil -insert LimitLoadToSessionType -string Aqua "$plist"
+  plutil -insert Umask -integer 63 "$plist"
+  chmod 600 "$plist"
+fi
+plutil -lint "$plist"
+if [[ "${1:-}" == "--build-only" ]]; then exit 0; fi
+if launchctl print "$domain/$label" >/dev/null 2>&1; then
+  launchctl bootout "$domain/$label"
+fi
+launchctl bootstrap "$domain" "$plist"

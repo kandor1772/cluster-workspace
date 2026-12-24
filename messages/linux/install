@@ -1,0 +1,19 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+export LIMA_HOME="$HOME/.local/share/pc-lab"
+unset SSH SSH_AUTH_SOCK LIMA_INSTANCE LIMA_SHELLENV_ALLOW
+"$HOME/.local/share/cluster-workspace/bin/limactl" shell --workdir=/home lab -- /bin/sh -ec '
+  target=/usr/local/bin/messages
+  if test -e "$target" && ! grep -q "^\"\"\"Cluster Control terminal launcher" "$target"; then
+    echo "A different messages command already exists." >&2
+    exit 1
+  fi
+  tmp=$(mktemp)
+  trap "unlink $tmp" EXIT
+  cat > "$tmp"
+  /usr/bin/python3 -I -c "import ast,sys; ast.parse(sys.stdin.read())" < "$tmp"
+  sudo -n install -m 755 -o root -g root "$tmp" "$target"
+  command -v messages
+  sha256sum "$target"
+' < messages

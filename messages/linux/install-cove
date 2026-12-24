@@ -1,0 +1,33 @@
+#!/bin/bash
+# Copy only the bounded local lab and the command entry points into this user's Ubuntu home.
+set -euo pipefail
+cd "$(dirname "$0")"
+export LIMA_HOME="$HOME/.local/share/pc-lab"
+unset SSH SSH_AUTH_SOCK LIMA_INSTANCE LIMA_SHELLENV_ALLOW
+engine="$HOME/Applications/Cove.app/Contents/Resources/Terminal"
+tar --no-fflags --no-xattrs --no-mac-metadata -cf - cluster-cove.py -C "$engine" cove Cerberus.py lab_bridge.py runner.py |
+  "$HOME/.local/share/cluster-workspace/bin/limactl" shell --workdir=/home lab -- /bin/bash -ec '
+    set -eu
+    umask 077
+    dest="$HOME/.local/share/cluster-cove"
+    bin="$HOME/.local/bin"
+    mkdir -p "$bin" "$dest"
+    for name in cove ceberus cerberus; do
+      if [[ -e "$bin/$name" || -L "$bin/$name" ]]; then
+        [[ "$(readlink "$bin/$name")" == "$dest/cluster-cove.py" ]] || { echo "Existing $name was left alone" >&2; exit 1; }
+      fi
+    done
+    stage=$(mktemp -d "$dest/stage.XXXXXXXX")
+    tar xf - -C "$stage"
+    mv "$stage/cove" "$stage/engine.py"
+    chmod 700 "$stage/cluster-cove.py"
+    /usr/bin/python3 -IBS "$stage/cluster-cove.py" ceberus run n=60 moves=6,10 goals=0 >/dev/null
+    for file in Cerberus.py lab_bridge.py runner.py engine.py cluster-cove.py; do
+      mv -fT "$stage/$file" "$dest/$file"
+    done
+    rmdir "$stage"
+    for name in cove ceberus cerberus; do
+      [[ -L "$bin/$name" ]] || ln -s "$dest/cluster-cove.py" "$bin/$name"
+      echo "$bin/$name"
+    done
+  '

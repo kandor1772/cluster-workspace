@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Local convenience commands, with no Mac data mounts or forwarded application ports.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export LIMA_HOME="$HOME/.local/share/pc-lab"
+export PATH="$HOME/.local/share/cluster-workspace/bin:$PATH"
+guest() { limactl shell --workdir=/home lab -- "$@"; }
+case "${1:-status}" in
+  start) limactl start --tty=false lab ;;
+  stop) limactl stop lab ;;
+  status) guest bash -ec 'cd ~/work; sudo scripts/verify-lab; sudo k3s kubectl get nodes; sudo k3s kubectl -n private-workspace get pods,svc' ;;
+  shell) limactl shell --workdir=/home lab ;;
+  sync)
+    # Explicit allowlist. No Git metadata, Mac dotfiles, SSH material or local secrets.
+    tar --no-fflags --no-xattrs --no-mac-metadata -cf - app/Dockerfile app/.dockerignore app/go.mod \
+      app/main.go app/main_test.go cluster/boundary.yaml cluster/workload.yaml \
+      scripts/bootstrap-linux scripts/configure-pull scripts/deploy scripts/lab-release scripts/verify-lab |
+      guest bash -ec 'mkdir -p ~/work; cd ~/work; tar -xf -'
+    ;;
+  *) echo 'Usage: scripts/lab {status|start|stop|shell|sync}' >&2; exit 2 ;;
+esac
